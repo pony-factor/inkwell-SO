@@ -16,7 +16,7 @@ export function ollamaEndpoint(value = 'http://127.0.0.1:11434') {
   return new URL('/api/chat', url).href;
 }
 
-export function makeOllamaComplete({ env = process.env, fetchImpl = fetch } = {}) {
+export function makeOllamaComplete({ env = process.env, fetchImpl = fetch, reasoningEffort } = {}) {
   const endpoint = ollamaEndpoint(env.OLLAMA_URL || 'http://127.0.0.1:11434');
   const model = env.OLLAMA_MODEL || DEFAULT_OLLAMA_MODEL;
   if (typeof model !== 'string' || !model.trim()) throw new TypeError('OLLAMA_MODEL is required');
@@ -24,7 +24,27 @@ export function makeOllamaComplete({ env = process.env, fetchImpl = fetch } = {}
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1_000 || timeoutMs > 120_000) {
     throw new TypeError('OLLAMA_TIMEOUT_MS must be between 1000 and 120000');
   }
+  let thinking;
+  async function thinkingOptions() {
+    if (reasoningEffort === undefined) return { think: false };
+    if (reasoningEffort === 'default') return {};
+    try {
+      const response = await fetchImpl(new URL('/api/show', endpoint), {
+        method: 'POST', signal: AbortSignal.timeout(5000),
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model })
+      });
+      if (response.ok) {
+        const { thinking: metadata } = await response.json();
+        if (Array.isArray(metadata?.values)) {
+          if (metadata.values.includes(reasoningEffort)) return { think: reasoningEffort };
+          if (metadata.values.includes(true)) return { think: true };
+        }
+      }
+    } catch { /* Use the model default if thinking capabilities are unavailable. */ }
+    return {};
+  }
   return async ({ instructions, text }) => {
+    const options = await (thinking ??= thinkingOptions());
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -35,7 +55,7 @@ export function makeOllamaComplete({ env = process.env, fetchImpl = fetch } = {}
         body: JSON.stringify({
           model,
           stream: false,
-          think: false,
+          ...options,
           keep_alive: '15m',
           options: { temperature: 0 },
           messages: [

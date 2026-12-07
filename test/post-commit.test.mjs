@@ -1,12 +1,41 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
   REVIEW_TITLE, applyReviewPatch, changedLines, currentCommit, makeGit,
-  normalizeMarkdownPunctuation, proposedText, reviewMarkdown, reviewPatch
+  editReview, normalizeMarkdownPunctuation, proposedText, reviewMarkdown, reviewPatch
 } from '../src/post-commit.mjs';
+
+test('post-commit preferences come from the local Inkwell profile', async () => {
+  const { postCommitConfiguration } = await import('../src/post-commit-config.mjs');
+  const root = await mkdtemp(path.join(tmpdir(), 'inkwell-prefs-'));
+  try {
+    const directory = path.join(root, 'inkwell-so');
+    await mkdir(directory);
+    await writeFile(path.join(directory, 'post-commit.json'), JSON.stringify({
+      ollamaModel: 'personal:1', dialect: 'en-GB', customWords: ['Instinet']
+    }));
+    const env = { XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, OLLAMA_MODEL: 'fallback:1' };
+    await writeFile(path.join(directory, 'post-commit.patch.json'), JSON.stringify({
+      ollamaModel: 'migrated:1', preserveLineBreaks: false, extraInstructions: 'Keep fixture instructions.'
+    }));
+    const shared = await postCommitConfiguration(undefined, env);
+    assert.equal(shared.model, 'migrated:1');
+    assert.equal(shared.preferences.preserveLineBreaks, false);
+    assert.equal(shared.preferences.extraInstructions, 'Keep fixture instructions.');
+    assert.equal(shared.preferences.dialect, 'en-GB');
+    assert.deepEqual(shared.preferences.customWords, ['Instinet']);
+    const standalone = await postCommitConfiguration(
+      (key, fallback) => key === 'ollama.model' ? 'editor:1' : fallback, env
+    );
+    assert.equal(standalone.model, 'editor:1');
+    assert.equal(standalone.preferences.dialect, 'en-GB');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test('only local commit reflog actions schedule checks', async () => {
   const head = 'a'.repeat(40);
@@ -67,6 +96,34 @@ test('applies and reverses reviewed hunks without staging or altering unrelated 
     await writeFile(absolute, original.replace('Secondt', 'Concurrent edit'));
     await assert.rejects(applyReviewPatch(root, 'git', reviewPatch(files)));
     assert.equal(await readFile(absolute, 'utf8'), original.replace('Secondt', 'Concurrent edit'));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+
+test('soft-wrap corrections preserve CRLF through review and revert', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'inkwell-wrap-'));
+  try {
+    await makeGit(root)('init', '-q');
+    const file = 'notes.md';
+    const absolute = path.join(root, file);
+    const original = 'For more information see the\r\n[reference](https://example.com).\r\n\r\nLastt line.';
+    await writeFile(absolute, original);
+    const corrections = await reviewMarkdown(file, original, new Set([0, 1, 3]),
+      { preserveLineBreaks: false }, async ({ text }) => text.replace('Lastt', 'Last'));
+    const files = [{ file, original, corrections }];
+    const expected = 'For more information see the [reference](https://example.com).\r\n\r\nLast line.';
+    assert.equal(proposedText(files[0]), expected);
+    await applyReviewPatch(root, 'git', reviewPatch(files));
+    assert.equal(await readFile(absolute, 'utf8'), expected);
+    await applyReviewPatch(root, 'git', reviewPatch(editReview(files, [])));
+    assert.equal(await readFile(absolute, 'utf8'), original);
+    const protectedBreak = original.replace('see the', 'see the  ');
+    assert.equal((await reviewMarkdown(file, protectedBreak, new Set([0, 1]), { preserveLineBreaks: false },
+      async ({ text }) => text)).length, 0);
+    assert.equal((await reviewMarkdown(file, original, new Set([0, 1]), { preserveLineBreaks: true },
+      async ({ text }) => text)).length, 0);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
