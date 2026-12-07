@@ -55,12 +55,13 @@ async function runSpellcheck(vscode, editor, dependencies = {}) {
   }
 }
 
-function activate(context) {
+async function activate(context) {
   const vscode = require('vscode');
   const command = vscode.commands.registerTextEditorCommand(
     'inkwell.spellcheckSelection', (editor) => runSpellcheck(vscode, editor)
   );
   context.subscriptions.push(command);
+  await require('./post-commit.cjs').registerPostCommit(vscode, context);
 }
 function deactivate() {}
 

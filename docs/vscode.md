@@ -34,3 +34,26 @@ and `inkwell.spellcheck.customWords`.
 
 An active Ollama installation and the named downloaded model are required.
 No claim is made that a custom spellchecking model has already been trained.
+
+## Review Markdown spellcheck after commits
+
+Enable **Inkwell SO › Post Commit: Enabled** in VS Code settings. You can
+enable it for a workspace or set it to false in a workspace that needs an
+exception. If you already use Sweetiebot’s post-commit spellchecker, turn off
+that setting before enabling Inkwell’s workflow in the same checkout.
+
+With VS Code open, a new local commit starts a check of the added and modified
+lines in Markdown and MDX files. Inkwell uses the configured local Ollama model
+and skips files with other edits. The review leaves proposals unstaged and
+opens **Spellcheck Changes**. Edit a proposed line or clear its checkbox to
+exclude it. **Revert** restores the reviewed lines. **Accept and Commit**
+commits the selected corrections and follows the workspace’s Git post-commit
+push setting. **Inkwell SO: Review Post-commit Spellcheck** reopens a closed
+review in the same window session. After a window reload, any proposals still
+on disk appear as regular unstaged changes in Source Control.
+
+This workflow closes up em dash spacing in prose and formats straightforward
+numeric ranges with en dashes. It preserves spaced em dash separators in
+command lists. In `FULL_HELP_DOCS.md` it also removes trailing sentence
+periods from checked command and option descriptions, leaving abbreviations
+and ellipses intact.
