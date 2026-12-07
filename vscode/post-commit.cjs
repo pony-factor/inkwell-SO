@@ -83,7 +83,7 @@ async function registerPostCommit(vscode, context) {
   if (!exports.enabled) return;
   const gitApi = exports.getAPI(1);
   const engine = await import('../src/post-commit.mjs');
-  const { makeOllamaComplete } = await import('../src/ollama.mjs');
+  const { postCommitConfiguration } = await import('../src/post-commit-config.mjs');
   const executable = gitApi.git.path;
   const repositories = new Map();
   const sessions = new Map();
@@ -176,17 +176,14 @@ async function registerPostCommit(vscode, context) {
     const commit = await engine.currentCommit(git);
     if (!commit || commit.head !== expectedHead) return;
 
-    const model = config.get('ollama.model', 'inkwell:0.1.0');
-    const complete = makeOllamaComplete({ env: {
-      OLLAMA_URL: config.get('ollama.url', 'http://127.0.0.1:11434'),
-      OLLAMA_MODEL: model,
-      OLLAMA_TIMEOUT_MS: String(config.get('ollama.timeoutMs', 30_000))
-    } });
-    const preferences = {
-      dialect: config.get('spellcheck.dialect', 'preserve'),
-      sensitivity: config.get('spellcheck.sensitivity', 'conservative'),
-      customWords: config.get('spellcheck.customWords', [])
-    };
+    // Sweetiebot owns scheduling and review when its global workflow is enabled.
+    if ((await git('config', '--global', '--type=bool', '--get', 'sweetiebot.post-commit-spellcheck')
+      .catch(() => '')).trim() === 'true') return;
+
+    const { model, preferences, complete } = await postCommitConfiguration((key, fallback) => {
+      const setting = config.inspect(key);
+      return setting?.workspaceFolderValue ?? setting?.workspaceValue ?? setting?.globalValue ?? fallback;
+    });
     const files = await engine.collectReview(root, git, commit, preferences, complete, dirty);
     if (!files.length || !vscode.workspace.getConfiguration('inkwell', uri).get('postCommit.enabled', false)) return;
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -7,6 +7,30 @@ import {
   REVIEW_TITLE, applyReviewPatch, changedLines, currentCommit, makeGit,
   normalizeMarkdownPunctuation, proposedText, reviewMarkdown, reviewPatch
 } from '../src/post-commit.mjs';
+
+test('post-commit preferences come from the local Inkwell profile', async () => {
+  const { postCommitConfiguration } = await import('../src/post-commit-config.mjs');
+  const root = await mkdtemp(path.join(tmpdir(), 'inkwell-prefs-'));
+  try {
+    const directory = path.join(root, 'inkwell-so');
+    await mkdir(directory);
+    await writeFile(path.join(directory, 'post-commit.json'), JSON.stringify({
+      ollamaModel: 'personal:1', dialect: 'en-GB', customWords: ['Instinet']
+    }));
+    const env = { XDG_CONFIG_HOME: root, OLLAMA_MODEL: 'fallback:1' };
+    const shared = await postCommitConfiguration(undefined, env);
+    assert.equal(shared.model, 'personal:1');
+    assert.equal(shared.preferences.dialect, 'en-GB');
+    assert.deepEqual(shared.preferences.customWords, ['Instinet']);
+    const standalone = await postCommitConfiguration(
+      (key, fallback) => key === 'ollama.model' ? 'editor:1' : fallback, env
+    );
+    assert.equal(standalone.model, 'editor:1');
+    assert.equal(standalone.preferences.dialect, 'en-GB');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test('only local commit reflog actions schedule checks', async () => {
   const head = 'a'.repeat(40);

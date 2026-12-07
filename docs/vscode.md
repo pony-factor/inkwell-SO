@@ -39,8 +39,8 @@ No claim is made that a custom spellchecking model has already been trained.
 
 Enable **Inkwell SO › Post Commit: Enabled** in VS Code settings. You can
 enable it for a workspace or set it to false in a workspace that needs an
-exception. If you already use Sweetiebot’s post-commit spellchecker, turn off
-that setting before enabling Inkwell’s workflow in the same checkout.
+exception. When Sweetiebot’s global post-commit setting is enabled,
+Sweetiebot handles scheduling and review and calls Inkwell for corrections.
 
 With VS Code open, a new local commit starts a check of the added and modified
 lines in Markdown and MDX files. Inkwell uses the configured local Ollama model
@@ -57,3 +57,35 @@ numeric ranges with en dashes. It preserves spaced em dash separators in
 command lists. In `FULL_HELP_DOCS.md` it also removes trailing sentence
 periods from checked command and option descriptions, leaving abbreviations
 and ellipses intact.
+
+
+### Use Inkwell from Sweetiebot
+
+Keep this checkout locally and enable **Post-commit Markdown spellcheck** in
+Sweetiebot. Sweetiebot looks for `~/GitHub/pony-factor/inkwell-SO` by default.
+For a different checkout, set **Inkwell SO checkout** in Sweetiebot settings
+or set the global Git key `sweetiebot.inkwell-checkout` to its absolute path.
+
+Configure shared post-commit preferences in
+`~/.config/inkwell-so/post-commit.json` (or under `$XDG_CONFIG_HOME`).
+All fields are optional. The file is local to your account and can be used
+without starting the Inkwell VS Code extension or web server.
+
+```json
+{
+  "ollamaModel": "inkwell:0.1.0",
+  "ollamaUrl": "http://127.0.0.1:11434",
+  "timeoutMs": 30000,
+  "dialect": "preserve",
+  "sensitivity": "conservative",
+  "customWords": ["Instinet"],
+  "extraInstructions": ""
+}
+```
+
+For a standalone Inkwell review, explicit VS Code settings override the
+corresponding shared preferences. Sweetiebot’s background worker uses the
+shared preferences directly. It sends document text and committed line
+ranges over standard input to Inkwell, which uses the configured local
+Ollama model. Sweetiebot applies the returned corrections, opens its
+review window, and handles the eventual commit or revert.
