@@ -79,6 +79,14 @@ function preservesProse(before, after) {
     JSON.stringify(before.match(/\d+(?:\.\d+)?/g)) === JSON.stringify(after.match(/\d+(?:\.\d+)?/g));
 }
 
+function canJoinSoftBreak(first, second, nextLine) {
+  const plain = line => !/^(?:\s|[#>+*|<]|[-=]{2,}\s*$|[-+]\s|\d+[.)]\s|\[[^\]]+\]:)/u.test(line) &&
+    !line.includes('|') && !/[ \t\\]$/.test(line);
+  return plain(first) && plain(second) && !/^\s*(?:=+|-+)\s*$/.test(nextLine || '') &&
+    !/[.!?:;]$/.test(first) && (first.length >= 65 && /^\p{Ll}/u.test(second) ||
+      /^\[[^\]]+\]\([^)]+\)[.!?,]?$/.test(second));
+}
+
 export async function reviewMarkdown(file, content, changed, preferences, complete) {
   const lines = splitLines(content);
   const candidates = [];
@@ -112,7 +120,7 @@ export async function reviewMarkdown(file, content, changed, preferences, comple
     candidates.push({ index, body, ending, entry, prose: entry ? entry[2] : body });
   }
 
-  const corrections = [];
+  const suggestions = new Map();
   for (let start = 0; start < candidates.length;) {
     let end = start + 1;
     let size = candidates[start].prose.length;
@@ -124,11 +132,25 @@ export async function reviewMarkdown(file, content, changed, preferences, comple
     start = end;
     const checked = await spellcheckText(batch.map(({ prose }) => prose).join('\n'), preferences, complete);
     const revised = (checked.rejected ? checked.original : checked.corrected).split('\n');
-    for (const [offset, { index, body, ending, entry, prose }] of batch.entries()) {
+    for (const [offset, { index, entry, prose }] of batch.entries()) {
       const suggestion = revised[offset];
       const spelling = preservesProse(prose, suggestion) ? suggestion : prose;
       const corrected = normalizeMarkdownPunctuation(entry ? entry[1] + spelling : spelling, file, preferences);
-      if (corrected !== body) corrections.push({ index, before: body, after: corrected, ending });
+      suggestions.set(index, corrected);
+    }
+  }
+  const corrections = [];
+  for (let offset = 0; offset < candidates.length; offset++) {
+    const { index, body, ending } = candidates[offset];
+    const after = suggestions.get(index);
+    const next = candidates[offset + 1];
+    if (preferences?.preserveLineBreaks === false && next?.index === index + 1 &&
+        canJoinSoftBreak(body, next.body, lines[next.index + 1])) {
+      corrections.push({ index, before: body + ending + next.body,
+        after: after + ' ' + suggestions.get(next.index), ending: next.ending });
+      offset++;
+    } else if (after !== body) {
+      corrections.push({ index, before: body, after, ending });
     }
   }
   return corrections;
@@ -183,17 +205,45 @@ export function reviewPatch(files, reverse = false) {
   return files.map(({ file, corrections }) => {
     const from = patchName('a/', file);
     const to = patchName('b/', file);
-    const changes = corrections.map(({ index, before, after, ending }) =>
-      `@@ -${index + 1},1 +${index + 1},1 @@\n` +
-      patchLine('-', reverse ? after : before, ending) + patchLine('+', reverse ? before : after, ending));
+    let offset = 0;
+    const changes = corrections.map(({ index, before, after, ending }) => {
+      const oldLines = splitLines(before + ending);
+      const newLines = splitLines(after + ending);
+      // An empty last line without a terminator is still a one-line replacement.
+      if (!oldLines.length) oldLines.push('');
+      if (!newLines.length) newLines.push('');
+      const oldRange = `${index + 1},${oldLines.length}`;
+      const newRange = `${index + offset + 1},${newLines.length}`;
+      offset += newLines.length - oldLines.length;
+      const hunk = (lines, prefix) => lines.map(line => patchLine(prefix, ...splitEnding(line))).join('');
+      return reverse
+        ? `@@ -${newRange} +${oldRange} @@\n` + hunk(newLines, '-') + hunk(oldLines, '+')
+        : `@@ -${oldRange} +${newRange} @@\n` + hunk(oldLines, '-') + hunk(newLines, '+');
+    });
     return changes.length ? `diff --git ${from} ${to}\n--- ${from}\n+++ ${to}\n` + changes.join('') : '';
   }).join('');
 }
 
 export function proposedText({ original, corrections }) {
   const lines = splitLines(original);
-  for (const { index, after, ending } of corrections) lines[index] = after + ending;
+  for (const { index, before, after, ending } of corrections.slice().reverse()) {
+    lines.splice(index, before.split('\n').length, after + ending);
+  }
   return lines.join('');
+}
+
+export function editReview(files, chosen) {
+  return files.map((file, fileIndex) => {
+    let offset = 0;
+    const corrections = [];
+    const choices = new Map(chosen[fileIndex]?.corrections.map(edit => [edit.index, edit.after]));
+    for (const { index, before, after, ending } of file.corrections) {
+      const selected = choices.get(index) ?? before;
+      if (selected !== after) corrections.push({ index: index + offset, before: after, after: selected, ending });
+      offset += after.split('\n').length - before.split('\n').length;
+    }
+    return { ...file, corrections };
+  });
 }
 
 export async function applyReviewPatch(root, executable, patch) {

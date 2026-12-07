@@ -68,8 +68,13 @@ or set the global Git key `sweetiebot.inkwell-checkout` to its absolute path.
 
 Configure shared post-commit preferences in
 `~/.config/inkwell-so/post-commit.json` (or under `$XDG_CONFIG_HOME`).
-All fields are optional. The file is local to your account and can be used
-without starting the Inkwell VS Code extension or web server.
+All fields are optional. The background worker can use them without starting
+the Inkwell VS Code extension or web server. For personal overrides, use
+`~/Library/Application Support/inkwell-so/post-commit.patch.json` on macOS,
+`~/.local/share/inkwell-so/post-commit.patch.json` on other platforms, or the
+same relative path under `$XDG_DATA_HOME`. The user patch overrides the base
+profile. Put personal instructions in the patch to keep them out of the base
+config.
 
 ```json
 {
@@ -79,9 +84,15 @@ without starting the Inkwell VS Code extension or web server.
   "dialect": "preserve",
   "sensitivity": "conservative",
   "customWords": ["Instinet"],
-  "extraInstructions": ""
+  "preserveLineBreaks": true,
+  "reasoningEffort": "default"
 }
 ```
+
+Set `preserveLineBreaks` to `false` to allow clear soft-wrap joins in changed
+prose. `reasoningEffort` accepts `default`, `low`, `medium`, and `high` when
+the model supports those levels. Use `extraInstructions` in the user patch
+for personal terminology and guidance.
 
 For a standalone Inkwell review, explicit VS Code settings override the
 corresponding shared preferences. Sweetiebot’s background worker uses the

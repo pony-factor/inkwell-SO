@@ -42,3 +42,25 @@ test('Ollama failures do not silently return invented corrected text', async () 
   const empty = makeOllamaComplete({ fetchImpl: async () => ({ ok: true, json: async () => ({}) }) });
   await assert.rejects(() => empty({ instructions: 'x', text: 'y' }), /no text/);
 });
+
+test('post-commit reasoning honors the model default and advertised effort', async () => {
+  for (const [reasoningEffort, expected] of [['default', undefined], ['medium', 'medium']]) {
+    const calls = [];
+    const complete = makeOllamaComplete({
+      reasoningEffort,
+      fetchImpl: async (url, options) => {
+        const endpoint = new URL(url).pathname;
+        calls.push(endpoint);
+        if (endpoint === '/api/show') {
+          return { ok: true, json: async () => ({ thinking: { values: ['medium'] } }) };
+        }
+        assert.equal(JSON.parse(options.body).think, expected);
+        return { ok: true, json: async () => ({ message: { content: 'Fixture' } }) };
+      }
+    });
+    await complete({ instructions: 'x', text: 'Fixture' });
+    await complete({ instructions: 'x', text: 'Fixture' });
+    assert.deepEqual(calls, reasoningEffort === 'default'
+      ? ['/api/chat', '/api/chat'] : ['/api/show', '/api/chat', '/api/chat']);
+  }
+});

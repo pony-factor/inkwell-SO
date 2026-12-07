@@ -12,7 +12,7 @@ try {
     chunks.push(chunk);
   }
   const { version, file, content, ranges } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  if (version !== 1 || typeof file !== 'string' || !/\.mdx?$/i.test(file) ||
+  if (![1, 2].includes(version) || typeof file !== 'string' || !/\.mdx?$/i.test(file) ||
       typeof content !== 'string' || content.includes('\0') || !Array.isArray(ranges)) {
     throw new Error('Invalid Inkwell Markdown request.');
   }
@@ -29,8 +29,10 @@ try {
     previousEnd = end;
   }
   const { model, preferences, complete } = await postCommitConfiguration();
-  const corrections = await reviewMarkdown(file, content, changed, preferences, complete);
-  stdout.write(JSON.stringify({ version: 1, model, corrections }) + '\n');
+  const corrections = await reviewMarkdown(file, content, changed, {
+    ...preferences, preserveLineBreaks: version === 1 || preferences.preserveLineBreaks
+  }, complete);
+  stdout.write(JSON.stringify({ version, model, corrections }) + '\n');
 } catch {
   stderr.write('Inkwell post-commit spellcheck failed. Check the request, local model, and Inkwell preferences.\n');
   process.exitCode = 1;

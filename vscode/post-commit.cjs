@@ -125,14 +125,7 @@ async function registerPostCommit(vscode, context) {
     }
 
     // Replace only the reviewed proposal lines. Git checks every hunk before writing.
-    const edited = files.map((file, fileIndex) => ({
-      ...file,
-      corrections: file.corrections.map(correction => ({
-        ...correction,
-        before: correction.after,
-        after: chosen[fileIndex]?.corrections.find(({ index }) => index === correction.index)?.after ?? correction.before
-      })).filter(({ before, after }) => before !== after)
-    }));
+    const edited = engine.editReview(files, chosen);
     await engine.applyReviewPatch(root, executable, engine.reviewPatch(edited));
     const paths = chosen.filter(({ corrections }) => corrections.length).map(({ file }) => file);
     const selectedText = file => engine.proposedText(chosen.find(item => item.file === file.file));
