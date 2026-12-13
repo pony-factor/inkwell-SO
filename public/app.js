@@ -67,7 +67,7 @@ byId('check').addEventListener('click', async () => {
     byId('copy').disabled = false;
     byId('result').textContent = response.rejected
       ? 'Protected formatting changed; original returned safely.'
-      : response.changed ? 'Spelling corrected.' : 'No clear spelling changes.';
+      : response.changed ? 'Corrections ready.' : 'No changes needed.';
     message('Complete.');
   } catch (error) { byId('result').textContent = ''; message(error.message, true); }
   finally { byId('check').disabled = false; }

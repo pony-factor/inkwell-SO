@@ -61,16 +61,14 @@ function fenced(text, language) {
 }
 
 export function formatReply(result, style) {
-  if (result.rejected) return '✒️ **Spellcheck Pony:** Formatting protection prevented a safe correction.';
-  if (!result.changed) return '✒️ **Spellcheck Pony:** No clear spelling errors found.';
-  if (style === 'diff') {
+  if (style === 'diff' && result.changed && !result.rejected) {
     const previous = result.original.split('\n');
     const changed = result.corrected.split('\n');
     const lines = changed.flatMap((line, i) =>
       line === previous[i] ? [' ' + line] : ['-' + previous[i], '+' + line]).join('\n');
-    return '✒️ **Spellcheck Pony** · spelling suggestions only\n\n' + fenced(lines, 'diff');
+    return fenced(lines, 'diff');
   }
-  return '✒️ **Spellcheck Pony** · spelling suggestions only\n\n' + fenced(result.corrected, 'text');
+  return fenced(result.corrected, 'text');
 }
 
 export async function processGitHubEvent(name, event, { store, provider, env = process.env,

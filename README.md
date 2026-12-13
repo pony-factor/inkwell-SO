@@ -2,7 +2,7 @@
 
 A **Spellcheck Only** application with a portable prompt, personal spelling preferences, a web interface, and a webhook integration for **[Spellcheck Pony](https://github.com/apps/spellcheck-pony)**.
 
-The spellchecker corrects clear mistakes without intending to rewrite the author's meaning, links, code, voice, or formatting. The model can still make mistakes. The engine masks fragile text and rejects outputs that damage protected spans or line/list layout.
+The spellchecker corrects clear mistakes and applies the [Spellcheck Only formatting rules](prompts/spellcheck-only.md). It cleans tracking tags and trailing slashes from links, shortens YouTube links, and repairs unfinished Markdown links. It protects code, dates, usernames, and line layout. Standalone inputs of eight words or fewer get a relevant emoji and no ending punctuation. Post-commit Markdown review applies the prose and link rules to changed lines.
 
 ## Run locally
 
@@ -64,7 +64,7 @@ Pleese reveiw my documment.
 
 The app uses **the comment author's** saved preferences. If the entire comment is `/spellcheck`, it checks the issue or PR **description** instead. Inline PR review commands need text after the command. Only new, explicitly invoked, non-bot comments trigger replies; the bot does not edit anyone's original text.
 
-Corrected text is quoted in a code fence (or a line-oriented diff, if that option is selected). Webhooks are authenticated using GitHub's SHA-256 signature and app installation tokens are limited to the event's repository. Webhooks are acknowledged before potentially slow model processing. Duplicate delivery IDs are suppressed **within the current running process only**; production clusters need a durable queue and cross-worker deduplication.
+GitHub replies contain one code block with the corrected text or, if selected, a line-oriented diff. Webhooks are authenticated using GitHub's SHA-256 signature and app installation tokens are limited to the event's repository. Webhooks are acknowledged before potentially slow model processing. Duplicate delivery IDs are suppressed **within the current running process only**; production clusters need a durable queue and cross-worker deduplication.
 
 ## HTTP endpoints
 

@@ -13,7 +13,7 @@ test('Ollama requests local non-streaming, non-thinking chat completions', async
     }
   });
   const result = await spellcheckText('Pleese reveiw this.', {}, complete);
-  assert.equal(result.corrected, 'Please review this.');
+  assert.equal(result.corrected, '📝 Please review this');
   assert.equal(call.url, 'http://localhost:11434/api/chat');
   const body = JSON.parse(call.options.body);
   assert.equal(body.model, 'qwen3:4b');

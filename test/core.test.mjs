@@ -34,14 +34,81 @@ test('rejects removed, altered or reordered protected markers', () => {
 test('spellchecks ordinary prose and preserves newline boundaries', async () => {
   const result = await spellcheckText('Pleese reveiw this.\n- Adn this.', {}, async ({text}) =>
     text.replace('Pleese', 'Please').replace('reveiw', 'review').replace('Adn', 'And'));
-  assert.equal(result.corrected, 'Please review this.\n- And this.');
+  assert.equal(result.corrected, '📝 Please review this.\n- And this');
   assert.equal(result.changed, true);
 });
 
 test('fails closed when a model changes list markup', async () => {
-  const result = await spellcheckText('- Pleese see.', {}, async () => 'Please see.');
-  assert.equal(result.corrected, '- Pleese see.');
+  const input = '- Pleese see the meeting notes from our Thursday planning session.';
+  const result = await spellcheckText(input, {}, async () => 'Please see the meeting notes from our Thursday planning session.');
+  assert.equal(result.corrected, input);
   assert.equal(result.rejected, true);
+});
+
+test('applies the short-input rule at eight words and preserves Markdown markers', async () => {
+  const short = '- Review the notes and prepare the release checklist.';
+  const corrected = await spellcheckText(short, {}, async ({ instructions, text }) => {
+    assert.match(instructions, /This is a short input/);
+    return `📋 ${text}`;
+  });
+  assert.equal(corrected.corrected, '- 📋 Review the notes and prepare the release checklist');
+  assert.equal((await spellcheckText(corrected.corrected, {}, async ({ text }) => text)).corrected,
+    corrected.corrected);
+  const long = 'Review the notes and prepare the release checklist today.';
+  assert.equal((await spellcheckText(long, {}, async ({ instructions, text }) => {
+    assert.match(instructions, /short-input rule is disabled/);
+    return `📋 ${text}`;
+  })).corrected, long);
+  let calls = 0;
+  const retried = await spellcheckText('ship the documment.', {}, async ({ text }) =>
+    ++calls === 1 ? '🚀' : text.replace('documment', 'document'));
+  assert.equal(retried.corrected, '🚀 Ship the document');
+});
+
+test('cleans raw and Markdown links, repairs unfinished links and preserves code and link metadata', async () => {
+  const input = [
+    'See these links and related references for all of the details.',
+    'Raw https://example.com/a/?shared=1&keep=%20&utm_campaign=pony#top.',
+    'watch](https://www.youtube.com/watch?v=abc123&si=abc&list=xyz&t=20',
+    'Live [stream](<https://youtube.com/live/def456/?si=xyz> "Title")',
+    'Social https://x.com/pony/status/12?s=20&keep=yes and https://example.com/?s=55&si=7',
+    'Short https://youtu.be/abc123/?si=xyz and [path](https://example.com/path_(a)/?shared=1)',
+    'Sites [guide](../guide/?utm_medium=social) and www.example.com/docs/',
+    'Sample ``echo `https://x.com/a?s=3` and ppl``.',
+    '    echo https://x.com/indented/?s=keep',
+    '```text',
+    'https://youtu.be/abc123/?si=keep',
+    '```'
+  ].join('\n');
+  const expected = [
+    'See these links and related references for all of the details.',
+    'Raw https://example.com/a?keep=%20#top.',
+    '[watch](https://youtu.be/abc123?list=xyz&t=20)',
+    'Live [stream](<https://youtu.be/def456> "Title")',
+    'Social https://x.com/pony/status/12?keep=yes and https://example.com?s=55&si=7',
+    'Short https://youtu.be/abc123 and [path](https://example.com/path_(a))',
+    'Sites [guide](../guide) and www.example.com/docs',
+    'Sample ``echo `https://x.com/a?s=3` and ppl``.',
+    '    echo https://x.com/indented/?s=keep',
+    '```text',
+    'https://youtu.be/abc123/?si=keep',
+    '```'
+  ].join('\n');
+  const corrected = await spellcheckText(input, {}, async ({ text }) => {
+    assert.doesNotMatch(text, /https:\/\/|www\.example\.com/);
+    return text;
+  });
+  assert.equal(corrected.corrected, expected);
+});
+
+test('applies prose formatting and accepts sentence punctuation while protecting dates and usernames', async () => {
+  const input = 'btw, Ford v Jones 10 S 11 and P 7 (the ppl are here rn.) “*Hello*” --> @tehchives 9 Jan 2025';
+  const result = await spellcheckText(input, {}, async ({ text }) => {
+    assert.doesNotMatch(text, /tehchives|9 Jan 2025/);
+    return text.replace('(the', '(The') + '.';
+  });
+  assert.equal(result.corrected,
+    'By the way, Ford v. Jones 10 § 11 and ¶ 7 (The people are here right now.) "_Hello_" → @tehchives 9 Jan 2025.');
 });
 
 test('enforces length and leaves blank text unchanged', async () => {

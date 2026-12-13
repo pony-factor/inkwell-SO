@@ -76,6 +76,16 @@ test('checks added lines, preserves Markdown structure and scopes help punctuati
   assert.deepEqual(rejected.map(({ after }) => after), ['Keep this—safe.']);
 });
 
+test('applies shared formatting to changed Markdown without adding standalone emojis', async () => {
+  const text = 'Unchanged https://example.com/?utm_source=keep.\r\n' +
+    'see [example](https://example.com/path/?shared=1) rn\r\n';
+  const result = await reviewMarkdown('notes.md', text, new Set([1]), {},
+    async ({ text }) => text.replace(/^see /, 'See ') + '.');
+  assert.deepEqual(result.map(({ index, after, ending }) => [index, after, ending]), [
+    [1, 'See [example](https://example.com/path) right now.', '\r\n']
+  ]);
+});
+
 test('applies and reverses reviewed hunks without staging or altering unrelated content', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'inkwell-review-'));
   try {
