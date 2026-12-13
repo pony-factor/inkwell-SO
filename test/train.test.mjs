@@ -28,12 +28,13 @@ test('preparation rejects duplicate, invalid and destructive examples', () => {
 });
 
 test('evaluation counts exact matches and unwanted edits without printing text', async () => {
+  const unchanged = 'This sentence is already correct and requires no further changes.';
   const rows = toChatRecords([
-    { input: 'Pleese', output: 'Please' },
-    { input: 'Already correct.', output: 'Already correct.' }
+    { input: 'Pleese', output: '📝 Please' },
+    { input: unchanged, output: unchanged }
   ]);
   const result = await evaluate(rows, async ({ text }) =>
-    text === 'Pleese' ? 'Please' : 'Changed unnecessarily.');
+    text === 'Pleese' ? 'Please' : text.replace('further', 'additional'));
   assert.equal(result.samples, 2);
   assert.equal(result.exact, 1);
   assert.equal(result.unwantedChanges, 1);

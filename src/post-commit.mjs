@@ -9,8 +9,6 @@ const exec = promisify(execFile);
 const gitOptions = { maxBuffer: 16 * 1024 * 1024, timeout: 30_000, windowsHide: true };
 const markdownPath = /\.(?:md|mdx)$/i;
 const helpEntry = /^(\s*[-*] +`[^`]+` +— +)(\S.*)$/;
-const protectedPunctuation = text => text.match(/[^\p{L}\p{M}\s]/gu)?.join('') || '';
-const wordCount = text => text.match(/[\p{L}\p{N}]+/gu)?.length || 0;
 const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
 
 export function makeGit(root, executable = 'git') {
@@ -53,7 +51,7 @@ function splitEnding(line) {
 }
 
 function isStructural(body) {
-  return !body.trim() || /^\s*(?:<|\||\[[^\]]+\]:|(?:[-*_]\s*){3,}$)/.test(body) ||
+  return !body.trim() || /^\s*(?:<(?!https?:\/\/)|\||(?:[-*_]\s*){3,}$)/i.test(body) ||
     /^(?: {4}|\t)/.test(body);
 }
 
@@ -68,15 +66,6 @@ export function normalizeMarkdownPunctuation(line, file, preferences) {
   }
   const prose = restore(updated);
   return entry ? entry[1] + prose : prose;
-}
-
-function preservesProse(before, after) {
-  return !after.includes('\r') &&
-    /^\s*/.exec(before)[0] === /^\s*/.exec(after)[0] &&
-    /[ \t]*$/.exec(before)[0] === /[ \t]*$/.exec(after)[0] &&
-    wordCount(before) === wordCount(after) &&
-    protectedPunctuation(before) === protectedPunctuation(after) &&
-    JSON.stringify(before.match(/\d+(?:\.\d+)?/g)) === JSON.stringify(after.match(/\d+(?:\.\d+)?/g));
 }
 
 function canJoinSoftBreak(first, second, nextLine) {
@@ -130,12 +119,12 @@ export async function reviewMarkdown(file, content, changed, preferences, comple
     }
     const batch = candidates.slice(start, end);
     start = end;
-    const checked = await spellcheckText(batch.map(({ prose }) => prose).join('\n'), preferences, complete);
+    const checked = await spellcheckText(batch.map(({ prose }) => prose).join('\n'), preferences, complete,
+      { standalone: false });
     const revised = (checked.rejected ? checked.original : checked.corrected).split('\n');
-    for (const [offset, { index, entry, prose }] of batch.entries()) {
-      const suggestion = revised[offset];
-      const spelling = preservesProse(prose, suggestion) ? suggestion : prose;
-      const corrected = normalizeMarkdownPunctuation(entry ? entry[1] + spelling : spelling, file, preferences);
+    for (const [offset, { index, entry }] of batch.entries()) {
+      const prose = revised[offset];
+      const corrected = normalizeMarkdownPunctuation(entry ? entry[1] + prose : prose, file, preferences);
       suggestions.set(index, corrected);
     }
   }

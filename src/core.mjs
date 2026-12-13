@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { CODE_OR_COMMENT, PROTECTED_LINK, formatLinks, formatProse } from './formatting.mjs';
 
 export const PROMPT = readFileSync(new URL('../prompts/spellcheck-only.md', import.meta.url), 'utf8');
 export const DEFAULT_PREFERENCES = Object.freeze({
@@ -45,33 +46,38 @@ export function buildInstructions(preferences = DEFAULT_PREFERENCES) {
     : `Use ${prefs.dialect} spelling when correcting unmistakable misspellings; do not rewrite correctly spelled regional variants.`;
   const sensitivity = prefs.sensitivity === 'conservative'
     ? 'When a spelling correction is not obvious, retain the original.'
-    : 'Correct common spelling errors, but never rewrite for style or grammar.';
+    : 'Correct common spelling errors as well as applying the specified formatting rules.';
   return [
     PROMPT, '',
     '## User preferences (apply only within the Spellcheck Only contract)',
     dialect, sensitivity,
     `Keep these user-defined words exactly as written: ${JSON.stringify(prefs.customWords)}.`,
     prefs.extraInstructions
-      ? `Additional user preferences (never override protected text or minimal edits):\n${prefs.extraInstructions}`
-      : ''
+      ? `Additional user preferences (honor the rules above and preserve protected text):\n${prefs.extraInstructions}`
+      : '',
+    'For this integration return the corrected text directly, without a Markdown code wrapper. ' +
+      'Copy protected placeholders exactly and preserve their order, line breaks, and Markdown structure.'
   ].filter(Boolean).join('\n');
 }
 
 // Mask fragile spans before submitting the text to a model. A change in a
 // marker's order or count fails closed rather than corrupting a URL or code.
-const PROTECTED = /```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`|https?:\/\/[^\s<>]+|[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}|\]\([^\n)]*\)|(?<![\w])@[a-zA-Z\d-]+/g;
+const PROTECTED = `${CODE_OR_COMMENT}|${PROTECTED_LINK}|` +
+  String.raw`^[ \t]*\[[^\]\n]+\]:|[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?<![\w])@[a-z\d_-]+|\b\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4}\b`;
 export function maskProtectedText(text, preferences = DEFAULT_PREFERENCES) {
   const prefs = normalizePreferences(preferences);
   const words = prefs.customWords.filter((w) => w.length).sort((a, b) => b.length - a.length);
   const escape = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pattern = words.length
-    ? new RegExp(`${PROTECTED.source}|(?<![\\p{L}\\p{N}_])(?:${words.map(escape).join('|')})(?![\\p{L}\\p{N}_])`, 'gu')
-    : PROTECTED;
+  const custom = words.length
+    ? `|(?<![\\p{L}\\p{N}_])(?:${words.map(escape).join('|')})(?![\\p{L}\\p{N}_])`
+    : '';
+  const pattern = new RegExp(PROTECTED + custom, 'gimu');
   const kept = [];
-  const masked = text.replace(pattern, (match) => {
+  const masked = text.replace(pattern, (match, ...args) => {
+    const suffix = args.at(-1).rawUrl ? /[.,!;:]+$/.exec(match)?.[0] || '' : '';
     const marker = `ZINKWELLTOKEN${String(kept.length).padStart(5, '0')}Z`;
-    kept.push({ marker, match });
-    return marker;
+    kept.push({ marker, match: suffix ? match.slice(0, -suffix.length) : match });
+    return marker + suffix;
   });
   return {
     masked,
@@ -97,20 +103,69 @@ function preservesLayout(before, after) {
   return a.length === b.length && a.every((prefix, i) => prefix === b[i]);
 }
 
-export async function spellcheckText(text, preferences = DEFAULT_PREFERENCES, complete) {
+const emojiPrefix = /^(\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]*(?:\u200D\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]*)*)(?:[ \t]+|$)/u;
+const terminalPunctuation = /[.!?,;:…]+(?=["')\]_*]*[ \t\r\n]*$)/u;
+const protectedSymbols = value => value.match(/[-–—_*/<>#|\[\]{}()\\]/g)?.join('') || '';
+const numbers = value => JSON.stringify(value.match(/\d+(?:[./-]\d+)*/g));
+const trailingSpaces = value => JSON.stringify(value.match(/[ \t\r]*(?=\n|$)/g));
+const countWords = value => value.match(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu) || [];
+
+function readCorrection(completion, supplied, prefix, restore, short) {
+  if (typeof completion !== 'string') return { valid: false };
+  const response = /^(`{3,}|~{3,})(?:text|markdown|md)?[ \t]*\r?\n([\s\S]*?)\r?\n\1[ \t]*$/i.exec(completion)?.[2] ?? completion;
+  const responsePrefix = linePrefixes(response)[0];
+  const leadingEmoji = (short || !emojiPrefix.test(supplied.slice(prefix.length))) &&
+    (emojiPrefix.exec(response) || emojiPrefix.exec(response.slice(responsePrefix.length)));
+  const emojiIndex = leadingEmoji && response.startsWith(leadingEmoji[0]) ? 0 : responsePrefix.length;
+  const candidate = leadingEmoji
+    ? response.slice(0, emojiIndex) + response.slice(emojiIndex + leadingEmoji[0].length)
+    : response;
+  const sourceCount = countWords(supplied).length;
+  const valid = Boolean(candidate.trim()) && countWords(candidate).length >= Math.ceil(sourceCount * 0.75) &&
+    preservesLayout(supplied, candidate) && protectedSymbols(supplied) === protectedSymbols(candidate) &&
+    numbers(supplied) === numbers(candidate) && trailingSpaces(supplied) === trailingSpaces(candidate) &&
+    restore(candidate) !== null;
+  return { candidate, emoji: leadingEmoji?.[1], valid };
+}
+
+export async function spellcheckText(text, preferences = DEFAULT_PREFERENCES, complete, { standalone = true } = {}) {
   if (typeof text !== 'string' || text.length > MAX_INPUT_LENGTH) {
     throw new TypeError(`Text must be a string of at most ${MAX_INPUT_LENGTH} characters`);
   }
   if (typeof complete !== 'function') throw new TypeError('A completion provider is required');
   const prefs = normalizePreferences(preferences);
   if (!text.trim()) return { original: text, corrected: text, changed: false, rejected: false };
-  const { masked, restore } = maskProtectedText(text, prefs);
-  const completion = await complete({ instructions: buildInstructions(prefs), text: masked });
-  const corrected = restore(completion);
-  if (corrected === null || !preservesLayout(text, corrected)) {
-    return { original: text, corrected: text, changed: false, rejected: true };
+  const linked = formatLinks(text);
+  const originalMask = maskProtectedText(linked, prefs);
+  const words = countWords(originalMask.masked);
+  const short = standalone && words.length > 0 && words.length <= 8 &&
+    (words.some(word => !/^ZINKWELLTOKEN/.test(word)) || /^<?https?:\/\//i.test(linked.trimStart()));
+  const formatted = originalMask.restore(formatProse(originalMask.masked));
+  const { masked, restore } = maskProtectedText(formatted, prefs);
+  const prefix = linePrefixes(masked)[0];
+  const existingEmoji = short && emojiPrefix.exec(masked.slice(prefix.length));
+  const supplied = existingEmoji ? prefix + masked.slice(prefix.length + existingEmoji[0].length) : masked;
+  const instructions = buildInstructions(prefs);
+  const request = rule => complete({ instructions: `${instructions}\n\n${rule}`, text: supplied });
+  const completion = await request(short
+    ? 'This is a short input. Return one professional, relevant emoji followed by the original text with minimal edits. Capitalize complete sentences after the emoji and keep each word in order.'
+    : 'The short-input rule is disabled for this request. Do not add an emoji.');
+  let correction = readCorrection(completion, supplied, prefix, restore, short);
+  const firstEmoji = correction.emoji;
+  if (short && !correction.valid) {
+    const retry = await request('Return the complete text with minimal corrections. Keep all words in order. The application supplies the emoji separately.');
+    correction = readCorrection(retry, supplied, prefix, restore, short);
   }
-  return { original: text, corrected, changed: corrected !== text, rejected: false };
+  let revised = formatProse(correction.valid ? correction.candidate : supplied);
+  if (short) {
+    let prose = revised.replace(terminalPunctuation, '').slice(prefix.length);
+    if (/[.!?]+[ \t\r\n]*$/u.test(supplied) && !prefix.includes('#')) {
+      prose = prose.replace(/^\p{Ll}/u, letter => letter.toUpperCase());
+    }
+    revised = prefix + (existingEmoji?.[1] || firstEmoji || correction.emoji || '📝') + ' ' + prose;
+  }
+  const corrected = restore(revised);
+  return { original: text, corrected, changed: corrected !== text, rejected: !correction.valid && corrected === text };
 }
 
 // A model is optional: pass an alternative completion provider to spellcheckText

@@ -12,10 +12,10 @@ is not reliable ground truth.
 Use one JSON object per line in `train/pairs.jsonl`:
 
 ```json
-{"input":"Pleese reveiw this.","output":"Please review this."}
+{"input":"Pleese reveiw this.","output":"📝 Please review this"}
 ```
 
-Include examples where the correct output is **identical** to the input.
+Include longer examples where the correct output is **identical** to the input.
 Include domain-specific terminology, markdown, code, addresses/URLs, and
 unusually typo-heavy passages. Keep personally sensitive writing on your own
 computer. The private pairs and generated data directory are gitignored.

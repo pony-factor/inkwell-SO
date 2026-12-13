@@ -47,7 +47,7 @@ test('local interface persists preferences and uses them for spelling', async (t
   });
   assert.equal(result.status, 200);
   const spellcheck = await result.json();
-  assert.equal(spellcheck.corrected, 'Please check `mispelled` for Sweetiebot.');
+  assert.equal(spellcheck.corrected, '📝 Please check `mispelled` for Sweetiebot');
   assert.equal(spellcheck.changed, true);
 
   const csrf = await request('/api/preferences', {

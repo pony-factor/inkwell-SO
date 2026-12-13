@@ -32,8 +32,10 @@ test('only explicit commands are recognized', () => {
 
 test('corrected comments safely quote embedded backticks', () => {
   const result = { original: 'Plese ````', corrected: 'Please ````', changed: true, rejected: false };
-  assert.match(formatReply(result), /`````text/);
-  assert.match(formatReply(result, 'diff'), /diff/);
+  assert.equal(formatReply(result), '`````text\nPlease ````\n`````');
+  assert.match(formatReply(result, 'diff'), /^`````diff/);
+  assert.equal(formatReply({ corrected: 'Already correct.', changed: false }),
+    '````text\nAlready correct.\n````');
 });
 
 test('uses author preferences to spellcheck only opted-in issue comments', async () => {
