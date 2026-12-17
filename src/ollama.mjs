@@ -16,7 +16,7 @@ export function ollamaEndpoint(value = 'http://127.0.0.1:11434') {
   return new URL('/api/chat', url).href;
 }
 
-export function makeOllamaComplete({ env = process.env, fetchImpl = fetch, reasoningEffort } = {}) {
+export function makeOllamaComplete({ env = process.env, fetchImpl = fetch, reasoningEffort, signal } = {}) {
   const endpoint = ollamaEndpoint(env.OLLAMA_URL || 'http://127.0.0.1:11434');
   const model = env.OLLAMA_MODEL || DEFAULT_OLLAMA_MODEL;
   if (typeof model !== 'string' || !model.trim()) throw new TypeError('OLLAMA_MODEL is required');
@@ -30,7 +30,8 @@ export function makeOllamaComplete({ env = process.env, fetchImpl = fetch, reaso
     if (reasoningEffort === 'default') return {};
     try {
       const response = await fetchImpl(new URL('/api/show', endpoint), {
-        method: 'POST', signal: AbortSignal.timeout(5000),
+        method: 'POST', redirect: 'error',
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(5000)]) : AbortSignal.timeout(5000),
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model })
       });
       if (response.ok) {
@@ -44,13 +45,14 @@ export function makeOllamaComplete({ env = process.env, fetchImpl = fetch, reaso
     return {};
   }
   return async ({ instructions, text }) => {
+    signal?.throwIfAborted();
     const options = await (thinking ??= thinkingOptions());
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetchImpl(endpoint, {
-        method: 'POST',
-        signal: controller.signal,
+        method: 'POST', redirect: 'error',
+        signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model,

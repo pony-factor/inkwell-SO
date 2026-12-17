@@ -25,7 +25,7 @@ export function userPatchPath(env = process.env) {
   return path.join(data, 'inkwell-so', 'post-commit.patch.json');
 }
 
-export async function postCommitConfiguration(get = (_key, fallback) => fallback, env = process.env) {
+export async function postCommitConfiguration(get = (_key, fallback) => fallback, env = process.env, { signal } = {}) {
   const file = path.join(env.XDG_CONFIG_HOME || path.join(homedir(), '.config'),
     'inkwell-so', 'post-commit.json');
   const base = await readPreferences(file);
@@ -47,7 +47,7 @@ export async function postCommitConfiguration(get = (_key, fallback) => fallback
   if (reasoningEffort !== undefined && !['default', 'low', 'medium', 'high'].includes(reasoningEffort)) {
     throw new TypeError('Invalid Inkwell reasoning effort.');
   }
-  const complete = makeOllamaComplete({ reasoningEffort, env: {
+  const complete = makeOllamaComplete({ reasoningEffort, signal, env: {
     OLLAMA_MODEL: model,
     OLLAMA_URL: get('ollama.url', saved.ollamaUrl ?? env.OLLAMA_URL ?? 'http://127.0.0.1:11434'),
     OLLAMA_TIMEOUT_MS: String(get('ollama.timeoutMs', saved.timeoutMs ?? env.OLLAMA_TIMEOUT_MS ?? 30_000))
