@@ -65,8 +65,9 @@ export function formatProse(text) {
     .replace(/-->/g, '→')
     .replace(/(?<=\S[ \t]+)S(?=[ \t]+\d)/g, '§')
     .replace(/(?<!\S)P(?=[ \t]+\d)/g, '¶')
-    .replace(/(?<=[\p{L}\p{N}.][ \t])v(?=[ \t]+[\p{L}\p{N}])/gu, 'v.')
+    .replace(/\b(\p{Lu}[\p{L}\p{M}.]+[ \t]+)v(?=[ \t]+\p{Lu}[\p{L}\p{M}.]+\b)/gu, '$1v.')
     .replace(/(?<![\p{L}\p{N}_/@.-])(?:rn|ppl|btw)(?![\p{L}\p{N}_/@-]|\.[\p{L}\p{N}])/giu, (word, index, input) => {
+      if (word === word.toUpperCase()) return word; // RN and PPL can be credentials or technical abbreviations.
       const expanded = shorthand[word.toLowerCase()];
       const startsSentence = !input.slice(0, index).trim() || /[.!?]\s+$/.test(input.slice(0, index));
       return startsSentence || /^[A-Z]/.test(word) ? expanded[0].toUpperCase() + expanded.slice(1) : expanded;

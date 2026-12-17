@@ -40,3 +40,32 @@ approved before/after examples.
 
 When enabling GitHub webhooks on a publicly deployed server, remember that
 `127.0.0.1` means *the server host*, not your own laptop.
+
+## Measure correction quality without private text
+
+Run the synthetic Markdown, code, URL, and prose corpus against the same
+correction core used by local Ollama:
+
+```sh
+node scripts/correction-quality.mjs deterministic
+node scripts/correction-quality.mjs fixture
+# Optional: explicitly send only this synthetic corpus to an existing loopback model.
+node scripts/correction-quality.mjs ollama
+```
+
+`deterministic` returns the masked input unchanged at the completion boundary:
+it measures rules and preservation, not general spelling recall. `fixture`
+replays controlled correct and incorrect model responses to measure whether the
+client accepts spelling fixes and blocks damaging edits. Neither uses a model.
+Only `ollama` runs local model inference; percentile timing includes the model
+and is sensitive to cold starts. The runner reports exact corrections, unwanted
+edits to already-correct inputs, incorrect changes, and timing separately. It
+prints no input, output, prompts or repository text.
+
+The spelling guard prefers retaining text over accepting uncertain rewording.
+It allows close character edits, transpositions and exact word split/join;
+broad grammar rewrites and some less obvious spelling fixes may be rejected.
+Configured names, link destinations after supported tracking cleanup, and code
+are still protected. These synthetic cases do not measure real-world or
+per-language model accuracy, and arbitrary unconfigured names are not
+guaranteed to be preserved.
