@@ -108,7 +108,45 @@ const terminalPunctuation = /[.!?,;:…]+(?=["')\]_*]*[ \t\r\n]*$)/u;
 const protectedSymbols = value => value.match(/[-–—_*/<>#|\[\]{}()\\]/g)?.join('') || '';
 const numbers = value => JSON.stringify(value.match(/\d+(?:[./-]\d+)*/g));
 const trailingSpaces = value => JSON.stringify(value.match(/[ \t\r]*(?=\n|$)/g));
+const ambiguousAbbreviations = value => JSON.stringify(value.match(/\b(?:RN|PPL|BTW)\b/g));
 const countWords = value => value.match(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu) || [];
+
+// Compare lexical edits after masking. This is a conservative typo check, not
+// a dictionary or semantic model; a doubtful rewrite falls back unchanged.
+function closeSpelling(left, right) {
+  if (left === right) return true;
+  const budget = Math.max(left.length, right.length) < 4 ? 1 : 2;
+  if (Math.abs(left.length - right.length) > budget || Math.max(left.length, right.length) > 64) return false;
+  let older, previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= left.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= right.length; j++) {
+      current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (left[i - 1] !== right[j - 1]));
+      if (i > 1 && j > 1 && left[i - 1] === right[j - 2] && left[i - 2] === right[j - 1]) {
+        current[j] = Math.min(current[j], older[j - 2] + 1);
+      }
+    }
+    if (current.every(value => value > budget)) return false;
+    older = previous;
+    previous = current;
+  }
+  return previous[right.length] <= budget;
+}
+
+function preservesWording(before, after) {
+  const source = countWords(before).map(word => word.toLowerCase());
+  const edited = countWords(after).map(word => word.toLowerCase());
+  let i = 0, j = 0;
+  while (i < source.length && j < edited.length) {
+    const left = source[i], right = edited[j];
+    if (left === right) { i++; j++; continue; }
+    if (source[i + 1] && left + source[i + 1] === right) { i += 2; j++; continue; }
+    if (edited[j + 1] && right + edited[j + 1] === left) { i++; j += 2; continue; }
+    if (!closeSpelling(left, right)) return false;
+    i++; j++;
+  }
+  return i === source.length && j === edited.length;
+}
 
 function readCorrection(completion, supplied, prefix, restore, short) {
   if (typeof completion !== 'string') return { valid: false };
@@ -120,10 +158,10 @@ function readCorrection(completion, supplied, prefix, restore, short) {
   const candidate = leadingEmoji
     ? response.slice(0, emojiIndex) + response.slice(emojiIndex + leadingEmoji[0].length)
     : response;
-  const sourceCount = countWords(supplied).length;
-  const valid = Boolean(candidate.trim()) && countWords(candidate).length >= Math.ceil(sourceCount * 0.75) &&
+  const valid = Boolean(candidate.trim()) && ambiguousAbbreviations(supplied) === ambiguousAbbreviations(candidate) &&
     preservesLayout(supplied, candidate) && protectedSymbols(supplied) === protectedSymbols(candidate) &&
     numbers(supplied) === numbers(candidate) && trailingSpaces(supplied) === trailingSpaces(candidate) &&
+    preservesWording(supplied, candidate) &&
     restore(candidate) !== null;
   return { candidate, emoji: leadingEmoji?.[1], valid };
 }

@@ -1,0 +1,160 @@
+[
+  {
+    "id": "nurse-credentials-and-math",
+    "input": "Mira Teh, RN, checked the PPL chart while we measured vector v against w.",
+    "expect": "Mira Teh, RN, checked the PPL chart while we measured vector v against w.",
+    "expectNoModel": true
+  },
+  {
+    "id": "legal-versus",
+    "input": "The memo cites Ford v Jones in the appendix and has no alternate citations.",
+    "expect": "The memo cites Ford v. Jones in the appendix and has no alternate citations.",
+    "expectNoModel": true
+  },
+  {
+    "id": "friendly-abbreviations",
+    "input": "btw, the ppl are here rn and will stay for the full rehearsal.",
+    "expect": "By the way, the people are here right now and will stay for the full rehearsal.",
+    "expectNoModel": true
+  },
+  {
+    "id": "protected-markdown",
+    "input": "Pleese keep `teh_var`, @tehchives, and [Teh Labs](https://example.test/teh?version=2#toc) unchanged.",
+    "replace": [
+      [
+        "Pleese",
+        "Please"
+      ]
+    ],
+    "expect": "Please keep `teh_var`, @tehchives, and [Teh Labs](https://example.test/teh?version=2#toc) unchanged.",
+    "prefs": {
+      "customWords": [
+        "Teh Labs"
+      ]
+    }
+  },
+  {
+    "id": "url-cleanup-and-escape",
+    "input": "Reveiw https://example.test/teh?version=2&utm_source=fixture#toc and leave `https://example.test/teh/?utm_source=fixture` alone.",
+    "replace": [
+      [
+        "Reveiw",
+        "Review"
+      ]
+    ],
+    "expect": "Review https://example.test/teh?version=2#toc and leave `https://example.test/teh/?utm_source=fixture` alone."
+  },
+  {
+    "id": "ordinary-transposition",
+    "input": "The commitee will reveiw the revised appendix before it sends tomorrow’s notice.",
+    "replace": [
+      [
+        "commitee",
+        "committee"
+      ],
+      [
+        "reveiw",
+        "review"
+      ]
+    ],
+    "expect": "The committee will review the revised appendix before it sends tomorrow's notice."
+  },
+  {
+    "id": "spacing-split",
+    "input": "We sent alot of supporting documents to the archive before noon.",
+    "replace": [
+      [
+        "alot",
+        "a lot"
+      ]
+    ],
+    "expect": "We sent a lot of supporting documents to the archive before noon."
+  },
+  {
+    "id": "spacing-join",
+    "input": "Please attach the docu mentation before you publish the notes locally.",
+    "replace": [
+      [
+        "docu mentation",
+        "documentation"
+      ]
+    ],
+    "expect": "Please attach the documentation before you publish the notes locally."
+  },
+  {
+    "id": "leave-unfamiliar-name-alone",
+    "input": "Zuleyka at Qwynn Labs approved the schedule at 9 Jan 2025.",
+    "expect": "Zuleyka at Qwynn Labs approved the schedule at 9 Jan 2025.",
+    "expectNoModel": true
+  },
+  {
+    "id": "stop-paraphrase",
+    "input": "Please send the final report before the meeting.",
+    "candidate": "Kindly deliver the finished summary before our conference.",
+    "expect": "Please send the final report before the meeting.",
+    "rejected": true
+  },
+  {
+    "id": "stop-word-reorder",
+    "input": "Put the signed form above the public notice.",
+    "candidate": "Put the public notice above the signed form.",
+    "expect": "Put the signed form above the public notice.",
+    "rejected": true
+  },
+  {
+    "id": "stop-acronym-recase",
+    "input": "Mira Teh, RN, checked the paperwork before the next shift started.",
+    "candidate": "Mira Teh, Rn, checked the paperwork before the next shift started.",
+    "expect": "Mira Teh, RN, checked the paperwork before the next shift started.",
+    "rejected": true
+  },
+  {
+    "id": "stop-tone-rewrite",
+    "input": "I think the revision is acceptable for this particular review.",
+    "candidate": "I know the revision is terrific for this particular review.",
+    "expect": "I think the revision is acceptable for this particular review.",
+    "rejected": true
+  },
+  {
+    "id": "no-placeholder-leak",
+    "input": "The sample shows `teh_var = 42` and the markdown still needs reveiw.",
+    "candidate": "The sample shows the value and the markdown still needs review.",
+    "expect": "The sample shows `teh_var = 42` and the markdown still needs reveiw.",
+    "rejected": true
+  },
+  {
+    "id": "no-list-structure-rewrite",
+    "input": "- The commitee will review this list.\n- The editor will keep the notes.",
+    "candidate": "The committee will review this list.\nThe editor will keep the notes.",
+    "expect": "- The commitee will review this list.\n- The editor will keep the notes.",
+    "rejected": true
+  },
+  {
+    "id": "accented-prose",
+    "input": "The café managr will confirm the revised schedule before closing today.",
+    "replace": [
+      [
+        "managr",
+        "manager"
+      ]
+    ],
+    "expect": "The café manager will confirm the revised schedule before closing today."
+  },
+  {
+    "id": "quoted-and-github-identifier",
+    "input": "Mira Teh wrote `fix-teh-2` in the PR review and linked @tehchives",
+    "expect": "Mira Teh wrote `fix-teh-2` in the PR review and linked @tehchives",
+    "expectNoModel": true
+  },
+  {
+    "id": "short-fragment-spacing-join",
+    "input": "Docu mentation.",
+    "replace": [
+      [
+        "Docu mentation",
+        "Documentation"
+      ]
+    ],
+    "expect": "Documentation."
+  }
+]

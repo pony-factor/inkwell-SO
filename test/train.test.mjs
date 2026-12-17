@@ -34,7 +34,7 @@ test('evaluation counts exact matches and unwanted edits without printing text',
     { input: unchanged, output: unchanged }
   ]);
   const result = await evaluate(rows, async ({ text }) =>
-    text === 'Pleese' ? 'Please' : text.replace('further', 'additional'));
+    text === 'Pleese' ? 'Please' : text.replace('further', 'furthef'));
   assert.equal(result.samples, 2);
   assert.equal(result.exact, 1);
   assert.equal(result.unwantedChanges, 1);
