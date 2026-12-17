@@ -24,10 +24,15 @@
   "activationEvents": [
     "onCommand:inkwell.spellcheckSelection",
     "onStartupFinished",
-    "onCommand:inkwell.reviewPostCommit"
+    "onCommand:inkwell.reviewPostCommit",
+    "onCommand:inkwell.cancelPostCommit"
   ],
   "contributes": {
     "commands": [
+      {
+        "command": "inkwell.cancelPostCommit",
+        "title": "Inkwell SO: Cancel Post-commit Feedback"
+      },
       {
         "command": "inkwell.spellcheckSelection",
         "title": "Inkwell SO: Spellcheck Selection"
@@ -105,7 +110,7 @@
           "type": "boolean",
           "default": false,
           "scope": "resource",
-          "description": "After a local commit, propose corrections to changed Markdown lines for review."
+          "description": "After a local commit, show read-only suggestions for changed Markdown lines."
         }
       }
     }
