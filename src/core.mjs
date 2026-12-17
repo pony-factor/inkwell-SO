@@ -170,18 +170,18 @@ export async function spellcheckText(text, preferences = DEFAULT_PREFERENCES, co
 
 // A model is optional: pass an alternative completion provider to spellcheckText
 // in tests or an editor integration. For the hosted app, use the OpenAI API.
-export async function openAIComplete({ instructions, text }) {
-  const apiKey = process.env.OPENAI_API_KEY;
+export async function openAIComplete({ instructions, text }, { env = process.env, fetchImpl = fetch } = {}) {
+  const apiKey = env.OPENAI_API_KEY;
   if (!apiKey) throw new Error('OPENAI_API_KEY is not configured');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 25_000);
   try {
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    const response = await fetchImpl('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
-        model: process.env.OPENAI_MODEL || 'gpt-4.1-mini',
+        model: env.OPENAI_MODEL || 'gpt-4.1-mini',
         temperature: 0,
         messages: [
           { role: 'system', content: instructions },

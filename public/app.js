@@ -1,6 +1,8 @@
 const byId = (id) => document.getElementById(id);
 const ids = ['dialect', 'sensitivity', 'customWords', 'extraInstructions', 'githubReplyMode'];
 let authenticated = false;
+let active;
+let review;
 const message = (text, error = false) => {
   const notice = byId('notice');
   notice.textContent = text;
@@ -17,7 +19,7 @@ const request = async (path, options = {}) => {
 };
 function requireLogin(enabled) {
   authenticated = enabled;
-  byId('check').disabled = !enabled;
+  refreshReviewControls();
   byId('save').disabled = !enabled;
   for (const id of ids) byId(id).disabled = !enabled;
 }
@@ -27,7 +29,10 @@ async function init() {
     byId('account').textContent = me.signedIn ? me.login : 'Not signed in';
     byId('login').hidden = me.local || me.signedIn;
     byId('logout').hidden = me.local || !me.signedIn;
-    requireLogin(me.signedIn);
+    byId('provider').textContent = me.provider === 'ollama'
+      ? 'Model: Ollama on the server’s loopback interface.'
+      : me.provider === 'openai' ? 'Model: OpenAI. Text is sent when you start a check.'
+        : 'Text is sent to the server’s configured model when you start a check.';
     if (!me.signedIn) { message('Sign in with GitHub to save your preferences and proofread.', true); return; }
     const prefs = await request('/api/preferences');
     byId('dialect').value = prefs.dialect;
@@ -35,11 +40,43 @@ async function init() {
     byId('customWords').value = prefs.customWords.join('\n');
     byId('extraInstructions').value = prefs.extraInstructions;
     byId('githubReplyMode').value = prefs.githubReplyMode;
+    requireLogin(true);
     message(me.local ? 'Local mode · preferences stay on this machine.' : 'Your settings are ready.');
   } catch (error) { requireLogin(false); message(error.message, true); }
 }
+function refreshReviewControls() {
+  const input = byId('input').value;
+  byId('check').disabled = !authenticated || Boolean(active) || !input.trim();
+  byId('cancel').hidden = !active;
+  byId('copy').disabled = !review || review.original !== input;
+  byId('apply').disabled = byId('copy').disabled || !review?.changed;
+}
+function clearReview(status = '') {
+  review = undefined;
+  byId('output').value = '';
+  byId('result').textContent = status;
+  refreshReviewControls();
+}
+function cancelReview(status) {
+  const current = active;
+  active = undefined;
+  current?.abort();
+  clearReview(status);
+}
 byId('input').addEventListener('input', () => {
   byId('count').textContent = `${byId('input').value.length.toLocaleString()} / 12,000`;
+  if (active) cancelReview('Text changed. Run a new check.');
+  else clearReview();
+});
+byId('cancel').addEventListener('click', () => {
+  if (active) cancelReview('Stopped waiting for the result.');
+});
+byId('apply').addEventListener('click', () => {
+  if (!review?.changed || review.original !== byId('input').value) return;
+  byId('input').value = review.corrected;
+  byId('input').dispatchEvent(new Event('input'));
+  byId('result').textContent = 'Result used in the editor.';
+  byId('input').focus();
 });
 byId('save').addEventListener('click', async () => {
   if (!authenticated) return;
@@ -56,24 +93,35 @@ byId('save').addEventListener('click', async () => {
   } catch (error) { message(error.message, true); }
 });
 byId('check').addEventListener('click', async () => {
-  if (!authenticated) return;
-  byId('check').disabled = true;
-  byId('result').textContent = 'Checking…';
+  const original = byId('input').value;
+  if (!authenticated || active || !original.trim()) return;
+  const controller = new AbortController();
+  active = controller;
+  clearReview('Checking…');
   try {
     const response = await request('/api/spellcheck', {
-      method: 'POST', body: JSON.stringify({ text: byId('input').value })
+      method: 'POST', signal: controller.signal, body: JSON.stringify({ text: original })
     });
+    if (active !== controller || original !== byId('input').value) return;
+    review = { ...response, original };
     byId('output').value = response.corrected;
-    byId('copy').disabled = false;
     byId('result').textContent = response.rejected
       ? 'Protected formatting changed; original returned safely.'
       : response.changed ? 'Corrections ready.' : 'No changes needed.';
     message('Complete.');
-  } catch (error) { byId('result').textContent = ''; message(error.message, true); }
-  finally { byId('check').disabled = false; }
+  } catch (error) {
+    if (active === controller) { clearReview(); message(error.message, true); }
+  } finally {
+    if (active === controller) { active = undefined; refreshReviewControls(); }
+  }
 });
 byId('copy').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText(byId('output').value); byId('result').textContent = 'Copied!'; }
+  if (!review || review.original !== byId('input').value) return;
+  const current = review;
+  try {
+    await navigator.clipboard.writeText(current.corrected);
+    if (review === current) byId('result').textContent = 'Copied!';
+  }
   catch { message('Clipboard permission was denied.', true); }
 });
 byId('logout').addEventListener('click', async () => {

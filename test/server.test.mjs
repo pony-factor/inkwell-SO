@@ -65,3 +65,16 @@ test('public server cannot start without GitHub OAuth credentials', () => {
     HOST: '0.0.0.0', LOCAL_DEV_MODE: '1'
   }}), /loopback/);
 });
+
+test('local-mode server disables production webhook by default', async (t) => {
+  const server = http.createServer(makeHandler({
+    env: { LOCAL_DEV_MODE: '1', GITHUB_APP_ID: '1', GITHUB_WEBHOOK_SECRET: 'test' },
+    store: { get: () => ({}) }, provider: async ({ text }) => text
+  }));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/github/webhook', {
+    method: 'POST', body: '{}'
+  });
+  assert.equal(response.status, 404);
+});
