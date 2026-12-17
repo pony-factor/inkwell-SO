@@ -1,6 +1,7 @@
 import { createHmac, createSign, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { MAX_INPUT_LENGTH, spellcheckText } from './core.mjs';
+import { commandFingerprint, DeliveryQueue } from './delivery-queue.mjs';
 
 export function verifyWebhookSignature(body, signature, secret) {
   if (!secret || !Buffer.isBuffer(body) || typeof signature !== 'string' ||
@@ -27,6 +28,7 @@ function privateKey(env) {
 async function api(path, token, options = {}, fetchImpl = fetch) {
   const response = await fetchImpl(`https://api.github.com${path}`, {
     method: options.method || 'GET',
+    signal: AbortSignal.timeout(15_000),
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: 'application/vnd.github+json',
@@ -71,35 +73,89 @@ export function formatReply(result, style) {
   return fenced(result.corrected, 'text');
 }
 
-export async function processGitHubEvent(name, event, { store, provider, env = process.env,
-  fetchImpl = fetch, getToken = installationToken }) {
+function eventCommand(name, event) {
   const issue = name === 'issue_comment' && event.action === 'created';
   const review = name === 'pull_request_review_comment' && event.action === 'created';
-  if (!issue && !review) return false;
+  if (!issue && !review) return;
   const user = event.comment?.user;
-  if (!user || user.type === 'Bot' || !Number.isSafeInteger(user.id)) return false;
+  if (!user || user.type === 'Bot' || !Number.isSafeInteger(user.id)) return;
   const fullName = event.repository?.full_name;
   const installationId = event.installation?.id;
   if (!/^[\w.-]+\/[\w.-]+$/.test(fullName || '') ||
-    !Number.isSafeInteger(installationId)) return false;
+      !Number.isSafeInteger(installationId)) return;
   const number = issue ? event.issue?.number : event.pull_request?.number;
-  if (!Number.isSafeInteger(number) || (review && !Number.isSafeInteger(event.comment.id))) return false;
+  const commentId = event.comment.id;
+  if (!Number.isSafeInteger(number) || !Number.isSafeInteger(commentId)) return;
   const text = commandText(event.comment.body, issue ? event.issue.body : '');
-  if (text === null || !text.trim() || text.length > MAX_INPUT_LENGTH) return false;
-  const prefs = store.get(user.id);
+  if (text === null || !text.trim() || text.length > MAX_INPUT_LENGTH) return;
+  return { issue, fullName, installationId, number, commentId, userId: user.id, text };
+}
+
+async function publishReply(command, text, token, { store, provider, fetchImpl }, beforeSend) {
+  const { issue, fullName, number, commentId, userId } = command;
+  const prefs = store.get(userId);
   const result = await spellcheckText(text, prefs, provider);
-  const [owner, repo] = fullName.split('/');
-  const token = await getToken(installationId, repo, env, fetchImpl);
-  const path = issue
-    ? `/repos/${owner}/${repo}/issues/${number}/comments`
-    : `/repos/${owner}/${repo}/pulls/${number}/comments/${event.comment.id}/replies`;
+  const path = issue ? `/repos/${fullName}/issues/${number}/comments`
+    : `/repos/${fullName}/pulls/${number}/comments/${commentId}/replies`;
+  beforeSend?.();
   await api(path, token, { method: 'POST', body: { body: formatReply(result, prefs.githubReplyMode) } }, fetchImpl);
+}
+
+export async function processGitHubEvent(name, event, { store, provider, env = process.env,
+  fetchImpl = fetch, getToken = installationToken }) {
+  const command = eventCommand(name, event);
+  if (!command) return false;
+  const repo = command.fullName.split('/')[1];
+  const token = await getToken(command.installationId, repo, env, fetchImpl);
+  await publishReply(command, command.text, token, { store, provider, fetchImpl });
   return true;
 }
 
-export function createGitHubWebhookHandler(env = process.env) {
+export async function processQueuedGitHubCommand(command, beforeSend, { store, provider,
+  env = process.env, fetchImpl = fetch, getToken = installationToken }) {
+  const { issue, fullName, number, commentId, userId } = command;
+  const repo = fullName.split('/')[1];
+  const token = await getToken(command.installationId, repo, env, fetchImpl);
+  let comment;
+  try {
+    comment = await api(`/repos/${fullName}/${issue ? 'issues' : 'pulls'}/comments/${commentId}`,
+      token, {}, fetchImpl);
+  } catch (error) {
+    if (error.message === 'GitHub API HTTP 404') return false;
+    throw error;
+  }
+  const expectedParent = `https://api.github.com/repos/${fullName}/${issue ? 'issues' : 'pulls'}/${number}`;
+  if (comment.user?.id !== userId || comment.user?.type === 'Bot' ||
+      (issue ? comment.issue_url : comment.pull_request_url)?.toLowerCase() !== expectedParent.toLowerCase()) {
+    return false;
+  }
+  let text = commandText(comment.body);
+  if (text === '' && issue) {
+    const current = await api(`/repos/${fullName}/issues/${number}`, token, {}, fetchImpl);
+    text = commandText(comment.body, current.body);
+  }
+  if (!text?.trim() || text.length > MAX_INPUT_LENGTH ||
+      commandFingerprint(text, env.GITHUB_WEBHOOK_SECRET) !== command.fingerprint) return false;
+  await publishReply(command, text, token, { store, provider, fetchImpl }, beforeSend);
+  return true;
+}
+
+export function createGitHubWebhookHandler(env = process.env, {
+  fetchImpl = fetch, getToken = installationToken, warn = console.error, intervalMs = 1000
+} = {}) {
+  const durable = env.GITHUB_DELIVERY_FILE ? new DeliveryQueue(env.GITHUB_DELIVERY_FILE) : null;
   const inFlight = new Set(), finished = new Set();
-  return async (req, res, { store, provider }) => {
+  let active = false, timer;
+  const drain = async ({ store, provider }) => {
+    if (active || !durable) return;
+    active = true;
+    try {
+      while (await durable.runOne((job, beforeSend) => processQueuedGitHubCommand(job, beforeSend,
+        { store, provider, env, fetchImpl, getToken }), warn)) { /* Drain ready jobs serially. */ }
+    } catch { warn('Inkwell could not update the delivery queue. Check file access.'); }
+    finally { active = false; }
+  };
+  const handle = async (req, res, { store, provider }) => {
     if (!env.GITHUB_APP_ID || !env.GITHUB_WEBHOOK_SECRET || !privateKey(env)) {
       res.writeHead(503); res.end('GitHub App not configured'); return;
     }
@@ -121,16 +177,49 @@ export function createGitHubWebhookHandler(env = process.env) {
     if (typeof id !== 'string' || !/^[\w-]{16,100}$/.test(id) || typeof name !== 'string') {
       res.writeHead(400); res.end('Missing delivery headers'); return;
     }
+    if (!event || typeof event !== 'object' || Array.isArray(event)) {
+      res.writeHead(400); res.end('Invalid webhook event'); return;
+    }
+    if (durable) {
+      const command = eventCommand(name, event);
+      if (!command) { res.writeHead(202); res.end('Ignored'); return; }
+      const { text, ...reference } = command;
+      let outcome;
+      try {
+        outcome = durable.accept(id, { ...reference, fingerprint: commandFingerprint(text, env.GITHUB_WEBHOOK_SECRET) });
+      } catch {
+        res.writeHead(503); res.end('Delivery queue unavailable'); return;
+      }
+      if (outcome === 'full') { res.writeHead(503); res.end('Delivery queue full'); return; }
+      res.writeHead(202); res.end('Accepted');
+      handle.start({ store, provider });
+      void drain({ store, provider });
+      return;
+    }
+    if (!inFlight.has(id) && !finished.has(id) && inFlight.size >= 100) {
+      res.writeHead(503); res.end('Delivery queue full'); return;
+    }
     res.writeHead(202); res.end('Accepted');
     if (inFlight.has(id) || finished.has(id)) return;
     inFlight.add(id);
     queueMicrotask(async () => {
       try {
-        await processGitHubEvent(name, event, { store, provider, env });
+        await processGitHubEvent(name, event, { store, provider, env, fetchImpl, getToken });
         finished.add(id);
         if (finished.size > 1000) finished.delete(finished.values().next().value);
-      } catch (error) { console.error('GitHub spellcheck failed:', error.message); }
+      } catch { warn('GitHub spellcheck failed for delivery: ' + id); }
       finally { inFlight.delete(id); }
     });
   };
+  handle.start = dependencies => {
+    if (!durable || timer) return;
+    timer = setInterval(() => void drain(dependencies), intervalMs);
+    timer.unref();
+    void drain(dependencies);
+  };
+  handle.close = () => {
+    if (timer) clearInterval(timer);
+    timer = undefined;
+  };
+  return handle;
 }

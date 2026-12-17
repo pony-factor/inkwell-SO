@@ -112,6 +112,7 @@
   },
   "scripts": {
     "start": "node src/server.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "doctor": "node src/doctor.mjs"
   }
 }

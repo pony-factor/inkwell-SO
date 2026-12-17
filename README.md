@@ -64,7 +64,11 @@ Pleese reveiw my documment.
 
 The app uses **the comment author's** saved preferences. If the entire comment is `/spellcheck`, it checks the issue or PR **description** instead. Inline PR review commands need text after the command. Only new, explicitly invoked, non-bot comments trigger replies; the bot does not edit anyone's original text.
 
-GitHub replies contain one code block with the corrected text or, if selected, a line-oriented diff. Webhooks are authenticated using GitHub's SHA-256 signature and app installation tokens are limited to the event's repository. Webhooks are acknowledged before potentially slow model processing. Duplicate delivery IDs are suppressed **within the current running process only**; production clusters need a durable queue and cross-worker deduplication.
+GitHub replies contain one code block with the corrected text or, if selected, a line-oriented diff. Webhooks are authenticated using GitHub's SHA-256 signature and app installation tokens are limited to the event's repository. Webhooks are acknowledged before potentially slow model processing.
+
+For a single instance with private persistent storage, set `GITHUB_DELIVERY_FILE` to enable the [restart-safe GitHub delivery queue](docs/github-delivery.md). With that setting unset, deduplication remains in-process. Run `npm run doctor` with the intended environment to check local setup and inspect counts by delivery status without sending requests or printing secrets. Local development mode does not expose the production webhook.
+
+In the browser, clicking **Spellcheck** sends text to the provider listed above the button. Editing the input or clicking **Cancel** clears any pending result; cancellation stops the browser from waiting but cannot recall text already sent. Review the result before choosing **Use result** or **Copy result**.
 
 ## HTTP endpoints
 
@@ -75,4 +79,4 @@ GitHub replies contain one code block with the corrected text or, if selected, a
 - `POST /api/github/webhook` — signed GitHub delivery.
 - `prompts/spellcheck-only.md` — portable canonical prompt, usable without a server.
 
-Submitted text isn't saved by the service. With the OpenAI provider, **it is sent to OpenAI**; with the local Ollama provider, it is sent only to the configured loopback Ollama instance. Session cookies are HttpOnly and SameSite; public login requires HTTPS. This project is an implementation starter, not a deployed service.
+Submitted text isn't saved by the service. If enabled, the GitHub queue persists work references and keyed fingerprints, not comments or descriptions. With the OpenAI provider, **it is sent to OpenAI**; with the local Ollama provider, it is sent only to the configured loopback Ollama instance. Session cookies are HttpOnly and SameSite; public login requires HTTPS. This project is an implementation starter, not a deployed service.

@@ -59,8 +59,8 @@ async function githubSignIn(code, clientId, clientSecret) {
 }
 
 export function makeHandler({
-  store = new PreferenceStore(), provider,
-  env = process.env, githubWebhook = createGitHubWebhookHandler(env)
+  env = process.env, store = new PreferenceStore(env.DATA_FILE), provider,
+  githubWebhook = env.LOCAL_DEV_MODE === '1' ? null : createGitHubWebhookHandler(env)
 } = {}) {
   const host = env.HOST || '127.0.0.1';
   const local = env.LOCAL_DEV_MODE === '1';
@@ -79,7 +79,7 @@ export function makeHandler({
   }
 
   const complete = provider || selectCompletionProvider(env);
-  return async (req, res) => {
+  const handle = async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'");
@@ -99,7 +99,7 @@ export function makeHandler({
       if (req.method === 'GET' && pathname === '/healthz') return json(res, 200, { ok: true });
       if (req.method === 'GET' && pathname === '/api/me') {
         return json(res, 200, { signedIn: Boolean(user), login: user?.login || null,
-          local, app: 'spellcheck-pony' });
+          local, provider: provider ? 'configured' : (env.MODEL_PROVIDER || 'openai'), app: 'spellcheck-pony' });
       }
       if (req.method === 'GET' && pathname === '/login' && authEnabled && !local) {
         const state = newOAuthState();
@@ -150,6 +150,9 @@ export function makeHandler({
       return fail(res, 502, 'Request failed; check server configuration and logs');
     }
   };
+  handle.start = () => githubWebhook?.start?.({ store, provider: complete });
+  handle.close = () => githubWebhook?.close?.();
+  return handle;
 }
 
 export function startServer(options = {}) {
@@ -162,7 +165,11 @@ export function startServer(options = {}) {
       if (!res.headersSent) fail(res, 500, 'Unexpected server error');
     });
   });
-  server.listen(port, host, () => console.log(`Inkwell SO listening on http://${host}:${port}`));
+  server.on('close', handler.close);
+  server.listen(port, host, () => {
+    handler.start();
+    console.log(`Inkwell SO listening on http://${host}:${server.address().port}`);
+  });
   return server;
 }
 

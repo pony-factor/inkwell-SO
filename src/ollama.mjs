@@ -74,10 +74,10 @@ export function makeOllamaComplete({ env = process.env, fetchImpl = fetch, reaso
   };
 }
 
-export function selectCompletionProvider(env = process.env) {
+export function selectCompletionProvider(env = process.env, fetchImpl = fetch) {
   switch (env.MODEL_PROVIDER || 'openai') {
-    case 'openai': return openAIComplete;
-    case 'ollama': return makeOllamaComplete({ env });
+    case 'openai': return input => openAIComplete(input, { env, fetchImpl });
+    case 'ollama': return makeOllamaComplete({ env, fetchImpl });
     default: throw new TypeError('MODEL_PROVIDER must be openai or ollama');
   }
 }

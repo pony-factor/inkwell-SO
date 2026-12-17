@@ -20,9 +20,10 @@
       <section class="panel composer" aria-labelledby="editor-title">
         <div class="panel-top"><h2 id="editor-title">Proofread</h2></div>
         <label for="input">Your text</label><textarea id="input" spellcheck="false" placeholder="Paste a comment, PR description, or document here…" maxlength="12000"></textarea>
-        <div class="actions"><span id="count">0 / 12,000</span><button type="button" id="check" class="primary">Spellcheck →</button></div>
+        <p id="provider" class="muted" role="status">Checking where text will be processed…</p>
+        <div class="actions"><span id="count">0 / 12,000</span><div class="button-group"><button type="button" id="cancel" class="small-btn" hidden>Cancel</button><button type="button" id="check" class="primary" disabled>Spellcheck →</button></div></div>
         <label for="output">Corrected text</label><textarea id="output" readonly placeholder="Your corrected text will appear here."></textarea>
-        <div class="actions"><span id="result" aria-live="polite"></span><button id="copy" class="small-btn" type="button" disabled>Copy result</button></div>
+        <div class="actions"><span id="result" aria-live="polite"></span><div class="button-group"><button id="apply" class="small-btn" type="button" disabled>Use result</button><button id="copy" class="small-btn" type="button" disabled>Copy result</button></div></div>
       </section>
       <section class="panel preferences" aria-labelledby="preferences-title">
         <div class="panel-top"><h2 id="preferences-title">Your preferences</h2><span class="muted">Saved for your account</span></div>
@@ -31,7 +32,7 @@
         <label for="customWords">Protected vocabulary <span class="hint">one term per line</span></label><textarea id="customWords" class="short" placeholder="Sweetiebot&#10;Soroban&#10;WhyDRS"></textarea>
         <label for="extraInstructions">Additional spelling preferences <span class="hint">optional</span></label><textarea id="extraInstructions" class="short" maxlength="1500" placeholder="Preserve project-specific acronyms and character names."></textarea>
         <label for="githubReplyMode">GitHub bot replies</label><select id="githubReplyMode"><option value="corrected">Corrected text</option><option value="diff">Side-by-side-friendly diff</option></select>
-        <button type="button" id="save" class="secondary">Save preferences</button>
+        <button type="button" id="save" class="secondary" disabled>Save preferences</button>
         <div class="divider"></div>
         <h3>GitHub integration</h3>
         <p class="muted">Install Spellcheck Pony on the repositories where you want to request corrections. Add a comment beginning with <code>/spellcheck</code>.</p>
